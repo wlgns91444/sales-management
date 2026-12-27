@@ -1,7 +1,6 @@
 (() => {
 'use strict';
 
-const STORAGE_KEY = 'customer_receivables_app_v1';
 const $ = (s, root=document) => root.querySelector(s);
 const $$ = (s, root=document) => [...root.querySelectorAll(s)];
 const uid = (p='id') => `${p}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2,8)}`;
@@ -15,56 +14,12 @@ const esc = v => String(v ?? '').replace(/[&<>'"]/g, c => ({'&':'&amp;','<':'&lt
 const dateLabel = d => d ? d.replace(/^(\d{4})-(\d{2})-(\d{2})$/, '$1.$2.$3') : '-';
 const norm = s => String(s||'').replace(/[\s\-().]/g,'').toLowerCase();
 
-let state = migrateState(loadState());
+let state = freshData();
 let currentView = 'dashboard';
 let importContext = null;
 
-function seedState(){
-  const t=today();
-  const p1={id:uid('period'),name:`${new Date().getFullYear()}-1 영업기간`,startDate:addDays(t,-18),endDate:'',status:'active',createdAt:t};
-  const customers=[
-    {id:uid('cus'),code:'05238',name:'장영분',phone:'2315-7551',address:'서울시 중랑구',memo:'오후 연락 선호',status:'active',registrationDate:addDays(t,-17),registrationPeriodId:p1.id,createdAt:t},
-    {id:uid('cus'),code:'05195',name:'장경애',phone:'',address:'',memo:'',status:'active',registrationDate:addDays(t,-15),registrationPeriodId:p1.id,createdAt:t},
-    {id:uid('cus'),code:'05080',name:'장혜란',phone:'2727-2521',address:'서울시 광진구',memo:'현금영수증 필요',status:'active',registrationDate:addDays(t,-14),registrationPeriodId:p1.id,createdAt:t},
-    {id:uid('cus'),code:'05112',name:'한선화',phone:'8743-0944',address:'',memo:'',status:'active',registrationDate:addDays(t,-11),registrationPeriodId:p1.id,createdAt:t}
-  ];
-  const products=[
-    {id:uid('prod'),code:'P001',name:'건강상품 A',price:398000,memo:'기본 건강상품',active:true},
-    {id:uid('prod'),code:'P002',name:'생활상품 B',price:225000,memo:'',active:true},
-    {id:uid('prod'),code:'P003',name:'세트상품 C',price:598000,memo:'세트 구성 확인',active:true}
-  ];
-  const sales=[
-    {id:uid('sale'),periodId:p1.id,customerId:customers[0].id,date:addDays(t,-16),productId:products[0].id,productName:products[0].name,qty:1,unitPrice:398000,amount:398000,createdAt:t},
-    {id:uid('sale'),periodId:p1.id,customerId:customers[0].id,date:addDays(t,-4),productId:products[1].id,productName:products[1].name,qty:1,unitPrice:225000,amount:225000,createdAt:t},
-    {id:uid('sale'),periodId:p1.id,customerId:customers[1].id,date:addDays(t,-13),productId:products[2].id,productName:products[2].name,qty:1,unitPrice:598000,amount:598000,createdAt:t},
-    {id:uid('sale'),periodId:p1.id,customerId:customers[2].id,date:addDays(t,-9),productId:products[0].id,productName:products[0].name,qty:1,unitPrice:573000,amount:573000,createdAt:t},
-    {id:uid('sale'),periodId:p1.id,customerId:customers[3].id,date:addDays(t,-6),productId:products[1].id,productName:products[1].name,qty:1,unitPrice:525000,amount:525000,createdAt:t}
-  ];
-  const payments=[];
-  const firstPay={id:uid('pay'),periodId:p1.id,customerId:customers[0].id,date:addDays(t,-15),amount:225000,method:'계좌이체',allocationMode:'fifo',allocations:[],createdAt:t};
-  firstPay.allocations=allocateFIFO(firstPay.customerId,firstPay.amount,p1.id,{sales,payments,returns:[]}); payments.push(firstPay);
-  const secondPay={id:uid('pay'),periodId:p1.id,customerId:customers[2].id,date:addDays(t,-7),amount:175000,method:'현금',allocationMode:'fifo',allocations:[],createdAt:t};
-  secondPay.allocations=allocateFIFO(secondPay.customerId,secondPay.amount,p1.id,{sales,payments,returns:[]}); payments.push(secondPay);
-  return {
-    version:2,
-    selectedPeriodId:p1.id,
-    periods:[p1],customers,products,sales,payments,
-    returns:[{id:uid('ret'),saleId:sales[3].id,periodId:p1.id,customerId:customers[2].id,registerDate:addDays(t,-3),dueDate:addDays(t,1),originalDueDate:addDays(t,1),completionDate:'',amount:50000,returnType:'partial',status:'scheduled',productName:sales[3].productName,memo:'부분 반품 예정'}],
-    paymentPlans:[{id:uid('plan'),periodId:p1.id,customerId:customers[1].id,registerDate:addDays(t,-2),dueDate:t,originalDueDate:t,completionDate:'',amount:200000,status:'scheduled',allocationMode:'fifo',targetSaleId:'',memo:'오늘 입금 약속'}],
-    notes:[
-      {id:uid('note'),periodId:p1.id,customerId:customers[1].id,date:addDays(t,-2),type:'수금',content:'오늘 20만원 먼저 입금하기로 함',dueDate:t,originalDueDate:t,completionDate:'',done:false,status:'scheduled',createdAt:t},
-      {id:uid('note'),periodId:p1.id,customerId:customers[0].id,date:addDays(t,-5),type:'판매',content:'다음 주문 때 상품 B 안내',dueDate:addDays(t,3),originalDueDate:addDays(t,3),completionDate:'',done:false,status:'scheduled',createdAt:t}
-    ],
-    periodCustomers:customers.map(c=>({periodId:p1.id,customerId:c.id,active:true})),
-    imports:[], settings:{showSampleNotice:true}
-  };
-}
-function loadState(){
-  try{ const s=JSON.parse(localStorage.getItem(STORAGE_KEY)); return s && s.version ? s : seedState(); }
-  catch(e){ return seedState(); }
-}
 function migrateState(s){
-  if(!s || typeof s!=='object') return seedState();
+  if(!s || typeof s!=='object') return freshData();
   for(const key of ['periods','customers','products','sales','payments','returns','paymentPlans','notes','periodCustomers','imports','deletionHistory']) if(!Array.isArray(s[key])) s[key]=[];
   const findPeriod=(date)=>s.periods.filter(p=>p.startDate<=date&&(!p.endDate||date<=p.endDate)).sort((a,b)=>b.startDate.localeCompare(a.startDate))[0]||s.periods.find(p=>p.id===s.selectedPeriodId)||s.periods[0];
   s.customers.forEach(c=>{
@@ -83,7 +38,7 @@ function migrateState(s){
   s.version=2;
   return s;
 }
-function saveState(){ localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); }
+function saveState(){ flushCloud(); }
 function activePeriodId(){ return state.selectedPeriodId || state.periods.find(p=>p.status==='active')?.id || state.periods[0]?.id; }
 function periodForDate(date){
   if(!date)return state.periods.find(p=>p.id===activePeriodId())||state.periods[0]||null;
@@ -92,7 +47,7 @@ function periodForDate(date){
 function periodName(id){ return state.periods.find(p=>p.id===id)?.name || '-'; }
 function customer(id){ return state.customers.find(c=>c.id===id); }
 function product(id){ return state.products.find(p=>p.id===id); }
-function toast(msg){ const el=document.createElement('div'); el.className='toast'; el.textContent=msg; $('#toastRoot').appendChild(el); setTimeout(()=>el.remove(),2800); }
+function toast(msg){ if(cloudBusy)return; const el=document.createElement('div'); el.className='toast'; el.textContent=msg; $('#toastRoot').appendChild(el); setTimeout(()=>el.remove(),2800); }
 
 function completedReturnsForSale(saleId, source=state){ return source.returns.filter(r=>r.saleId===saleId && r.status==='completed').reduce((a,r)=>a+num(r.amount),0); }
 function scheduledReturnsForSale(saleId){ return state.returns.filter(r=>r.saleId===saleId && r.status==='scheduled').reduce((a,r)=>a+num(r.amount),0); }
@@ -264,17 +219,17 @@ function renderStats(){
 function renderImports(){
   const imports=state.imports.slice().sort((a,b)=>b.createdAt.localeCompare(a.createdAt));
   $('#importsView').innerHTML=`<div class="section-head"><div><h2>엑셀·이미지 업로드</h2><div class="muted">엑셀은 열을 직접 연결한 뒤 미리보기 후 반영합니다.</div></div></div>
-  <div class="card"><div class="form-grid"><div class="field"><label>자료 유형</label><select id="importType"><option value="sale">판매내역</option><option value="payment">수금내역</option><option value="return">반품내역</option><option value="customer">고객명단</option><option value="product">상품목록</option><option value="summary">고객별 집계표</option><option value="image">이미지/영수증</option></select></div><div class="field"><label>영업기간</label><select id="importPeriod">${state.periods.map(p=>`<option value="${p.id}" ${p.id===activePeriodId()?'selected':''}>${esc(p.name)}</option>`).join('')}</select></div><div class="field full file-drop"><label>파일 선택</label><input id="importFile" type="file" accept=".xlsx,.xls,.csv,image/*"><div class="muted" style="margin-top:8px">이미지는 품목별 구입 수량 표를 OCR로 판독한 뒤 검증 및 반영합니다. 인터넷 연결 필요.</div></div></div></div>
+  <div class="card"><div class="form-grid"><div class="field"><label>자료 유형</label><select id="importType"><option value="combined">판매·수금 일괄 (상품별 일일자료)</option><option value="sale">판매내역</option><option value="payment">수금내역</option><option value="return">반품내역</option><option value="customer">고객명단</option><option value="product">상품목록</option><option value="summary">고객별 집계표</option><option value="image">이미지/영수증</option></select></div><div class="field"><label>영업기간</label><select id="importPeriod">${state.periods.map(p=>`<option value="${p.id}" ${p.id===activePeriodId()?'selected':''}>${esc(p.name)}</option>`).join('')}</select></div><div class="field full file-drop"><label>파일 선택</label><input id="importFile" type="file" accept=".xlsx,.xls,.csv,image/*"><div class="muted" style="margin-top:8px">이미지는 품목별 구입 수량 표를 OCR로 판독한 뒤 검증 및 반영합니다. 인터넷 연결 필요.</div></div></div></div>
   <div id="importWorkspace" style="margin-top:12px"></div>
   <div class="section-head"><h3>업로드 기록</h3></div><div class="table-wrap"><table class="table"><thead><tr><th>등록일</th><th>유형</th><th>파일</th><th>영업기간</th><th>결과</th></tr></thead><tbody>${imports.length?imports.map(x=>`<tr><td>${dateLabel(x.createdAt.slice(0,10))}</td><td>${esc(x.typeLabel)}</td><td>${esc(x.fileName)}</td><td>${esc(periodName(x.periodId))}</td><td>${esc(x.result)}</td></tr>`).join(''):'<tr><td colspan="5" class="empty">업로드 기록이 없습니다.</td></tr>'}</tbody></table></div>`;
 }
 
 function renderSettings(){
-  $('#settingsView').innerHTML=`<div class="section-head"><div><h2>설정·백업</h2><div class="muted">현재 버전은 Firebase 연결 전 로컬 시험판입니다.</div></div></div>
+  $('#settingsView').innerHTML=`<div class="section-head"><div><h2>설정·백업</h2><div class="muted">Firebase 계정과 실시간 동기화되는 버전입니다.</div></div></div>
   <div class="grid">
     <div class="card"><h3>데이터 백업</h3><p class="muted">고객·판매·수금·반품·예정·메모 전체를 JSON 파일로 저장합니다.</p><div class="actions" style="justify-content:flex-start"><button class="primary" data-action="exportBackup">백업파일 내려받기</button><label><input id="backupFile" type="file" accept="application/json" style="display:none"><button type="button" data-action="chooseBackup">백업 불러오기</button></label></div></div>
-    <div class="card"><h3>시험 데이터</h3><p class="muted">샘플 데이터가 포함되어 있습니다. 실제 입력을 시작하기 전에 비울 수 있습니다.</p><button data-action="clearSample">모든 거래자료 비우기</button></div>
-    <div class="danger-box"><strong>주의</strong><br>브라우저 데이터 삭제·시크릿모드 사용 시 로컬 자료가 사라질 수 있습니다. 실제 운영은 새 Firebase 프로젝트 연결 후 시작해야 합니다.</div>
+    <div class="card"><h3>거래자료 초기화</h3><p class="muted">거래자료를 비우면 다른 기기에도 반영됩니다. 먼저 백업해 주세요.</p><button data-action="clearSample">모든 거래자료 비우기</button></div>
+    <div class="danger-box"><strong>주의</strong><br>다른 기기에서 수정하면 자동으로 동기화됩니다. 인터넷이 끊기거나 저장 충돌이 발생했을 때는 변경 내용을 백업한 후 최신 자료를 다시 불러오세요.</div>
   </div>`;
 }
 
@@ -422,29 +377,42 @@ function ensureXlsx(){
   });
 }
 function parseOcr(text){
- const rows=[]; const dates=[]; const lines=text.split(/\r?\n/); let rawProduct='';
+ const rows=[]; const dates=[]; const lines=text.replace(/[│|]/g,' ').replace(/(20\d{2})\s*[-./]\s*(\d{1,2})\s*[-./]\s*(\d{1,2})/g,(_,y,m,d)=>y+'-'+pad(m)+'-'+pad(d)).split(/\r?\n/); let rawProduct='';
  for(const line of lines){const footer=line.match(/^\s*(.*?)\s*0[.,]1\s*개/);if(footer)rawProduct=footer[1].trim(); const m=line.match(/^\s*(\d{5})\s+(.+?)\s+(20\d{2}[-./]\d{2}[-./]\d{2})\s+(.+)$/);if(!m)continue;const date=m[3].replace(/[./]/g,'-');dates.push(date);const phone=m[2].match(/\d{3,4}\s*-\s*\d{4}/);const name=m[2].replace(phone?.[0]||'\u0000','').trim();const tail=m[4].match(/^(.*?)\s+(\d[\d,]*)\s+(\d+)\s+(\d[\d,]*)\s+(\d[\d,]*)\s+(\d[\d,]*)\s*$/);if(tail)rows.push([m[1],name,phone?.[0]||'',date,tail[1],...tail.slice(2).map(v=>v.replace(/,/g,''))]);}
- const total=label=>{const m=text.match(new RegExp(label+'\\s*합계\\s*[:：]?\\s*([\\d,]+)'));return m?m[1].replace(/,/g,''):''};const count=text.match(/고객수\s*[:：]?\s*(\d+)/);return {rows,date:dates.sort().pop()||'',rawProduct,totals:[count?.[1]||'',total('수량'),total('금액'),total('입금'),total('미입금')]};
+ const total=label=>{const m=text.match(new RegExp('(?:^|\\n)\\s*'+label.split('').join('\\s*')+'\\s*합\\s*계\\s*[:：]?\\s*([\\d,]+)'));return m?m[1].replace(/,/g,''):''};const count=text.match(/고객수\s*[:：]?\s*(\d+)/);return {rows,date:dates.sort().pop()||'',rawProduct,totals:[count?.[1]||'',total('수량'),total('금액'),total('입금'),total('미입금')]};
 }
 const cleanOcrProduct=s=>s.trim().replace(/\s*\*\s*\d+\s*$/,'').trim();
 async function handleOcr(file,periodId){
  const url=URL.createObjectURL(file);openModal('이미지 판독',`<img src="${url}" style="max-width:100%;max-height:300px"><p id="ocrProgress">OCR 모듈 불러오는 중…</p><textarea id="ocrRaw" rows="8" placeholder="판독 원문 또는 직접 입력"></textarea><button id="ocrParse">표로 변환</button>`,{wide:true});const raw=$('#ocrRaw'),progress=$('#ocrProgress');$('#ocrParse').onclick=()=>ocrPreview(parseOcr(raw.value),file,periodId,url,raw.value);
- let worker;try{if(!window.Tesseract){await new Promise((resolve,reject)=>{const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';s.onload=resolve;s.onerror=reject;document.head.appendChild(s);});}worker=await Tesseract.createWorker('kor+eng',1,{logger:m=>{progress.textContent=m.status+' '+Math.round((m.progress||0)*100)+'%';}});const result=await worker.recognize(file);raw.value=result.data.text;progress.textContent='판독 완료 · 표로 변환 후 원본과 비교하세요.';}catch(e){progress.textContent='자동 판독 실패: 인터넷 연결을 확인하거나 원문을 직접 입력하세요.';}finally{if(worker)await worker.terminate();}
+ let worker;try{if(!window.Tesseract){await new Promise((resolve,reject)=>{const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';s.onload=resolve;s.onerror=reject;document.head.appendChild(s);});}worker=await Tesseract.createWorker('kor+eng',1,{logger:m=>{progress.textContent=m.status+' '+Math.round((m.progress||0)*100)+'%';}});const result=await worker.recognize(file);raw.value=result.data.text;const parsed=parseOcr(raw.value);progress.textContent=parsed.rows.length?'판독 완료 · '+parsed.rows.length+'행 추출, 반드시 원본과 비교하세요.':'고객별 행을 읽지 못했습니다. 표 변환 결과를 반영하지 말고 엑셀 파일로 업로드하세요.';}catch(e){progress.textContent='자동 판독 실패: 인터넷 연결을 확인하거나 원문을 직접 입력하세요.';}finally{if(worker)await worker.terminate();}
 }
 function ocrPreview(data,file,periodId,url,raw){
  const cols=['코드','고객명','전화번호','등록일','반명','단가','수량','금액','입금','미입금'];const rowHtml=r=>`<tr>${cols.map((_,i)=>`<td><input style="width:${i===3?110:90}px" value="${esc(r[i]||'')}"></td>`).join('')}<td><button class="ocrRemove">삭제</button></td></tr>`;
- openModal('이미지 판독 확인',`<img src="${url}" style="max-width:100%;max-height:350px"><p>원본 상품명: ${esc(data.rawProduct)} · 기준일 무시 · 등록일 최댓값을 판매/수금일로 적용</p><label>상품명 <input id="ocrProduct" value="${esc(cleanOcrProduct(data.rawProduct))}"></label><p>원본 합계 (고객수 / 수량 / 판매 / 입금 / 미입금) — 반드시 확인</p><div id="ocrTotals">${data.totals.map(v=>`<input style="width:110px" value="${esc(v)}">`).join('')}</div><div style="overflow:auto"><table><thead><tr>${cols.map(c=>`<th>${c}</th>`).join('')}<th></th></tr></thead><tbody id="ocrRows">${data.rows.map(rowHtml).join('')}</tbody></table></div><button id="ocrAdd">＋ 행</button><details><summary>판독 원문</summary><pre style="white-space:pre-wrap">${esc(raw)}</pre></details><p>신규 고객/상품은 다음 단계에서 확인합니다. 기존 동일 날짜·상품·고객 판매는 중복으로 차단합니다.</p>`,{wide:true,saveText:'검증 및 등록',onSave:()=>{
- const rows=$$('#ocrRows tr').map(tr=>[...tr.querySelectorAll('input')].map(i=>i.value.trim()));const totals=$$('#ocrTotals input').map(i=>i.value.trim());const name=cleanOcrProduct($('#ocrProduct').value);const validDate=d=>/^20\d{2}-\d{2}-\d{2}$/.test(d)&&!isNaN(Date.parse(d))&&new Date(d).toISOString().slice(0,10)===d;const validNum=v=>/^\d+$/.test(v)&&Number.isSafeInteger(Number(v));if(!name||!rows.length||rows.some(r=>!/^\d{5}$/.test(r[0])||!r[1]||!validDate(r[3])||r.slice(5).some(v=>!validNum(v))||+r[6]<=0||+r[5]*+r[6]!==+r[7]||+r[7]-+r[8]!==+r[9]))return alert('고객코드, 날짜, 수량 및 금액 계산을 확인하세요.');const sums=[rows.length,...[6,7,8,9].map(i=>rows.reduce((a,r)=>a+Number(r[i]),0))];if(totals.some((v,i)=>!validNum(v)||+v!==sums[i]))return alert('원본 합계와 판독 합계가 다릅니다: '+sums.join(' / '));if(new Set(rows.map(r=>r[0])).size!==rows.length)return alert('중복 고객코드가 있습니다.');const date=rows.map(r=>r[3]).sort().pop();const p=state.periods.find(p=>p.id===periodId);if(!p||date<p.startDate||(p.endDate&&date>p.endDate))return alert('판매일이 선택한 영업기간 밖입니다.');ocrMatch(rows,name,date,file,periodId,data.rawProduct,url);
+ openModal(data.excel?'엑셀 판매·수금 확인':'이미지 판독 확인',`${url?`<img src="${url}" style="max-width:100%;max-height:350px">`:""}<p>원본 상품명: ${esc(data.rawProduct)} · 기준일 무시 · 등록일 최댓값을 판매/수금일로 적용</p><label>상품명 <input id="ocrProduct" value="${esc(cleanOcrProduct(data.rawProduct))}"></label><p>${data.excel&&!data.fromOriginal?"엑셀 행 합계 (독립 원본 합계 없음) — 원본과 비교하세요":"원본 합계 (고객수 / 수량 / 판매 / 입금 / 미입금) — 반드시 확인"}</p><div id="ocrTotals" class="ocr-totals">${data.totals.map((v,i)=>`<label class="field">${['고객수','수량','판매','입금','미입금'][i]}<input value="${esc(v)}"></label>`).join('')}</div><div style="overflow:auto"><table><thead><tr>${cols.map(c=>`<th>${c}</th>`).join('')}<th></th></tr></thead><tbody id="ocrRows">${data.rows.map(rowHtml).join('')}</tbody></table></div><button id="ocrAdd">＋ 행</button><details><summary>판독 원문</summary><pre style="white-space:pre-wrap">${esc(raw)}</pre></details><p>신규 고객/상품은 다음 단계에서 확인합니다. 기존 동일 날짜·상품·고객 판매는 중복으로 차단합니다.</p>`,{wide:true,saveText:'검증 및 등록',onSave:()=>{
+ const rows=$$('#ocrRows tr').map(tr=>[...tr.querySelectorAll('input')].map(i=>i.value.trim()));const totals=$$('#ocrTotals input').map(i=>i.value.trim());const name=cleanOcrProduct($('#ocrProduct').value);const validDate=d=>/^20\d{2}-\d{2}-\d{2}$/.test(d)&&!isNaN(Date.parse(d))&&new Date(d).toISOString().slice(0,10)===d;const validNum=v=>/^\d+$/.test(v)&&Number.isSafeInteger(Number(v));if(!name||!rows.length||rows.some(r=>!/^\d{5}$/.test(r[0])||!r[1]||!validDate(r[3])||r.slice(5).some(v=>!validNum(v))||+r[6]<=0||+r[5]*+r[6]!==+r[7]||+r[7]-+r[8]!==+r[9]))return alert('고객코드, 날짜, 수량 및 금액 계산을 확인하세요.');const sums=[rows.length,...[6,7,8,9].map(i=>rows.reduce((a,r)=>a+Number(r[i]),0))];if(totals.some((v,i)=>!validNum(v)||+v!==sums[i]))return alert('원본 합계와 판독 합계가 다릅니다: '+sums.join(' / '));if(new Set(rows.map(r=>r[0])).size!==rows.length)return alert('중복 고객코드가 있습니다.');const date=rows.map(r=>r[3]).sort().pop();const p=state.periods.find(p=>p.id===periodId);if(!p||date<p.startDate||(p.endDate&&date>p.endDate))return alert('판매일이 선택한 영업기간 밖입니다.');ocrMatch(rows,name,date,file,periodId,data.rawProduct,url,data.excel);
  }});$('#ocrAdd').onclick=()=>$('#ocrRows').insertAdjacentHTML('beforeend',rowHtml([]));$('#ocrRows').onclick=e=>{if(e.target.classList.contains('ocrRemove'))e.target.closest('tr').remove();};
 }
-function ocrMatch(rows,name,date,file,periodId,rawProduct,url){
+function ocrMatch(rows,name,date,file,periodId,rawProduct,url,isExcel=false){
  const matches=state.products.filter(p=>norm(cleanOcrProduct(p.name))===norm(name));const choices=rows.map(r=>{const same=state.customers.filter(c=>String(c.code)===r[0]);const exact=same.filter(c=>norm(c.name)===norm(r[1])&&c.status!=='deleted');return {r,same,exact};});
- openModal('고객·상품 등록 확인',`<p>판매·수금일 ${date} · ${rows.length}건</p><label>상품 ${esc(name)} <select id="ocrProductMatch">${matches.filter(p=>p.active!==false&&!p.deleted).map(p=>`<option value="${esc(p.id)}">기존: ${esc(p.name)}</option>`).join('')}<option value="new" ${matches.length?'':'selected'}>신규 상품 등록: ${esc(name)}</option></select></label><div style="overflow:auto"><table><thead><tr><th>고객코드</th><th>고객명 / 전화 / 반명</th><th>연결 확인</th></tr></thead><tbody>${choices.map(({r,same,exact},i)=>`<tr><td>${esc(r[0])}</td><td>${esc(r[1])} / ${esc(r[2])} / ${esc(r[4])}</td><td><select id="ocrC${i}">${exact.length===1?`<option value="${esc(exact[0].id)}">기존 고객 연결</option>`:`<option value="">선택 필요</option>${same.map(c=>`<option value="${esc(c.id)}">기존 코드: ${esc(c.name)} (${esc(c.phone)})</option>`).join('')}<option value="new">신규 고객 등록</option>`}</select>${same.length&&!exact.length?' ⚠ 코드·이름 불일치':''}${state.customers.some(c=>norm(c.name)===norm(r[1])&&String(c.code)!==r[0])?' ⚠ 동명이인/코드 변경 확인':''}</td></tr>`).join('')}</tbody></table></div><p>입금액은 해당 상품 판매건에 배정합니다. 신규 등록과 거래 반영은 최종 확인 후 동시에 저장됩니다.</p>`,{wide:true,saveText:'최종 반영',onSave:()=>{
- const ids=rows.map((r,i)=>$('#ocrC'+i).value),pid=$('#ocrProductMatch').value;if(ids.some(x=>!x))return alert('모든 고객 연결을 선택하세요.');if(ids.some((id,i)=>id==='new'&&choices[i].same.length))return alert('이미 사용 중인 고객코드입니다. 기존 고객정보를 확인한 뒤 다시 시도하세요.');if(pid==='new'&&matches.length)return alert('같은 상품명이 이미 있습니다. 상품 상태를 확인하세요.');if(rows.some((r,i)=>state.sales.some(s=>s.periodId===periodId&&s.date===date&&(s.customerId===ids[i]||customer(s.customerId)?.code===r[0])&&norm(cleanOcrProduct(s.productName||product(s.productId)?.name||''))===norm(name))))return alert('같은 날짜·고객·상품 판매가 이미 있습니다. 중복 반영을 차단했습니다.');if(!confirm('고객/상품 등록 및 판매·수금 '+rows.length+'행을 반영할까요?'))return;
- const old=JSON.stringify(state);try{let p=product(pid);if(!p){p={id:uid('prod'),name,code:'',price:+rows[0][5],memo:'',active:true};state.products.push(p);}rows.forEach((r,i)=>{let c=customer(ids[i]);if(!c){c={id:uid('cus'),code:r[0],name:r[1],phone:r[2],address:'',memo:r[4]?'반명: '+r[4]:'',status:'active',registrationDate:r[3],registrationPeriodId:periodId,createdAt:today()};state.customers.push(c);}if(!state.periodCustomers.some(x=>x.periodId===periodId&&x.customerId===c.id))state.periodCustomers.push({periodId,customerId:c.id,active:true});const sale={id:uid('sale'),periodId,customerId:c.id,date,productId:p.id,productName:p.name,qty:+r[6],unitPrice:+r[5],amount:+r[7],source:'ocr',rawProduct,createdAt:today()};state.sales.push(sale);if(+r[8])state.payments.push({id:uid('pay'),periodId,customerId:c.id,date,amount:+r[8],method:'이미지 업로드',allocationMode:'specific',allocations:[{saleId:sale.id,amount:+r[8]}],source:'ocr',createdAt:today()});});state.imports.push({id:uid('imp'),typeLabel:'이미지 판매·수금',fileName:file.name,periodId,result:rows.length+'행 반영',createdAt:new Date().toISOString()});saveState();}catch(e){state=JSON.parse(old);return alert('저장 실패: '+e.message);}URL.revokeObjectURL(url);closeModal();renderAll();toast('이미지 반영 완료');
+ openModal('고객·상품 등록 확인',`<p>판매·수금일 ${date} · ${rows.length}건</p><label>상품 ${esc(name)} <select id="ocrProductMatch">${matches.filter(p=>p.active!==false&&!p.deleted).map(p=>`<option value="${esc(p.id)}">기존: ${esc(p.name)}</option>`).join('')}<option value="new" ${matches.length?'':'selected'}>신규 상품 등록: ${esc(name)}</option></select></label><div style="overflow:auto"><table><thead><tr><th>고객코드</th><th>고객명 / 전화 / 반명</th><th>연결 확인 <button type="button" id="ocrSelectNew" class="small">신규 일괄 선택</button></th></tr></thead><tbody>${choices.map(({r,same,exact},i)=>`<tr><td>${esc(r[0])}</td><td>${esc(r[1])} / ${esc(r[2])} / ${esc(r[4])}</td><td><select id="ocrC${i}">${exact.length===1?`<option value="${esc(exact[0].id)}">기존 고객 연결</option>`:`<option value="">선택 필요</option>${same.map(c=>`<option value="${esc(c.id)}">기존 코드: ${esc(c.name)} (${esc(c.phone)})</option>`).join('')}<option value="new">신규 고객 등록</option>`}</select>${same.length&&!exact.length?' ⚠ 코드·이름 불일치':''}${state.customers.some(c=>norm(c.name)===norm(r[1])&&String(c.code)!==r[0])?' ⚠ 동명이인/코드 변경 확인':''}</td></tr>`).join('')}</tbody></table></div><p>입금액은 기본적으로 해당 상품 판매건에 배정합니다. 아래에서 선입선출도 선택할 수 있습니다. 신규 등록과 거래 반영은 최종 확인 후 동시에 저장됩니다.</p><p><label>수금 배정 <select id="ocrPayMode"><option value="specific">이번 상품 판매건</option><option value="fifo">선입선출 (오래된 판매건부터)</option></select></label></p>`,{wide:true,saveText:'최종 반영',onSave:()=>{
+ const ids=rows.map((r,i)=>$('#ocrC'+i).value),pid=$('#ocrProductMatch').value;const payMode=$('#ocrPayMode').value;if(ids.some(x=>!x))return alert('모든 고객 연결을 선택하세요.');if(ids.some((id,i)=>id!=='new'&&norm(customer(id)?.name)!==norm(rows[i][1])))return alert('고객코드와 이름이 일치하지 않습니다. 기존 고객 또는 원본을 확인하고 수정해 주세요.');if(ids.some((id,i)=>id!=='new'&&customer(id)?.status==='deleted'))return alert('삭제된 고객은 먼저 복구하세요.');if(ids.some((id,i)=>id==='new'&&choices[i].same.length))return alert('이미 사용 중인 고객코드입니다. 기존 고객정보를 확인한 뒤 다시 시도하세요.');if(pid==='new'&&matches.length)return alert('같은 상품명이 이미 있습니다. 상품 상태를 확인하세요.');if(rows.some((r,i)=>state.sales.some(s=>s.periodId===periodId&&s.date===date&&(s.customerId===ids[i]||customer(s.customerId)?.code===r[0])&&norm(cleanOcrProduct(s.productName||product(s.productId)?.name||''))===norm(name))))return alert('같은 날짜·고객·상품 판매가 이미 있습니다. 중복 반영을 차단했습니다.');if(!confirm('고객/상품 등록 및 판매·수금 '+rows.length+'행을 반영할까요?'))return;
+ const old=JSON.stringify(state);try{let p=product(pid);if(!p){p={id:uid('prod'),name,code:'',price:+rows[0][5],memo:'',active:true};state.products.push(p);}rows.forEach((r,i)=>{let c=customer(ids[i]);if(!c){c={id:uid('cus'),code:r[0],name:r[1],phone:r[2],address:'',memo:r[4]?'반명: '+r[4]:'',status:'active',registrationDate:r[3],registrationPeriodId:periodId,createdAt:today()};state.customers.push(c);}if(!state.periodCustomers.some(x=>x.periodId===periodId&&x.customerId===c.id))state.periodCustomers.push({periodId,customerId:c.id,active:true});const sale={id:uid('sale'),periodId,customerId:c.id,date,productId:p.id,productName:p.name,qty:+r[6],unitPrice:+r[5],amount:+r[7],source:isExcel?'combinedExcel':'ocr',rawProduct,createdAt:today()};state.sales.push(sale);if(+r[8])state.payments.push({id:uid('pay'),periodId,customerId:c.id,date,amount:+r[8],method:isExcel?'엑셀 업로드':'이미지 업로드',allocationMode:payMode,allocations:payMode==='fifo'?allocateFIFO(c.id,+r[8],periodId):[{saleId:sale.id,amount:+r[8]}],source:isExcel?'combinedExcel':'ocr',createdAt:today()});});state.imports.push({id:uid('imp'),typeLabel:isExcel?'엑셀 판매·수금':'이미지 판매·수금',fileName:file.name,periodId,result:rows.length+'행 반영',createdAt:new Date().toISOString()});saveState();}catch(e){state=JSON.parse(old);return alert('저장 실패: '+e.message);}if(url)URL.revokeObjectURL(url);closeModal();renderAll();toast(isExcel?'엑셀 반영 완료':'이미지 반영 완료');
  }});
+ $('#ocrSelectNew').onclick=()=>{choices.forEach(({r,same},i)=>{if(!same.length&&!state.customers.some(c=>norm(c.name)===norm(r[1])))$('#ocrC'+i).value='new';});};
 }
 
+function combinedExcel(wb,rows){
+ const headers=Object.keys(rows[0]);const find=(...names)=>headers.find(h=>names.some(n=>norm(n)===norm(h)));
+ const code=find('고객코드','코드','회원코드'),name=find('고객명','회원명','이름'),phone=find('전화번호','연락처'),date=find('등록일')||find('판매일','거래일'),team=find('반명'),unit=find('단가','판매단가'),qty=find('수량'),amount=find('판매금액','금액'),paid=find('수금액','입금','입금액'),balance=find('미입금액','미입금','미수금'),prod=find('판매상품','상품명','품목명'),rawProd=find('원본 상품명');
+ if(![code,name,date,unit,qty,amount,paid,prod].every(Boolean))throw new Error('고객코드·고객명·등록일/판매일·상품명·단가·수량·판매금액·수금액 열이 필요합니다. 첫 행에 열 이름을 배치해 주세요.');
+ const val=(r,k)=>k?r[k]:'', digits=v=>String(v??'').replace(/[,\s원]/g,'').trim(), dt=v=>{if(v instanceof Date)return v.getFullYear()+'-'+pad(v.getMonth()+1)+'-'+pad(v.getDate());const m=String(v||'').trim().match(/^(20\d{2})[-./]?(\d{1,2})[-./]?(\d{1,2})$/);return m?m[1]+'-'+pad(m[2])+'-'+pad(m[3]):'';};
+ const data=rows.map(r=>{const a=digits(val(r,amount)),p=digits(val(r,paid));let c=String(val(r,code)).trim();if(/^\d{1,4}$/.test(c))c=c.padStart(5,'0');return [c,String(val(r,name)).trim(),String(val(r,phone)).trim(),dt(val(r,date)),String(val(r,team)).trim(),digits(val(r,unit)),digits(val(r,qty)),a,p,balance?digits(val(r,balance)):a!==''&&p!==''?String(Number(a)-Number(p)):''];});
+ const names=[...new Set(rows.map(r=>cleanOcrProduct(String(val(r,prod)))) )];if(names.length!==1||!names[0])throw new Error('상품별 일일자료는 한 상품씩 업로드해 주세요.');
+ const totals=[data.length,...[6,7,8,9].map(i=>data.reduce((a,r)=>a+Number(r[i]),0))].map(String);
+ let fromOriginal=false;const audit=wb.Sheets['합계검증'];
+ if(audit){const original=[2,3,4,5,6].map(i=>String(audit['B'+i]?.v??''));if(original.every(v=>/^\d+$/.test(v))){totals.splice(0,5,...original);fromOriginal=true;}}
+ return {rows:data,rawProduct:String(val(rows[0],rawProd)||names[0]),totals,excel:true,fromOriginal};
+}
 async function handleImportFile(file){
   const type=$('#importType').value,periodId=$('#importPeriod').value;if(!file)return;
   if(type==='image'||file.type.startsWith('image/')){
@@ -452,6 +420,7 @@ async function handleImportFile(file){
   }
   const loaded=await ensureXlsx(); if(!loaded||typeof XLSX==='undefined')return toast('엑셀 모듈을 불러오지 못했습니다. 인터넷 연결을 확인해 주세요.');
   const buf=await file.arrayBuffer(); const wb=XLSX.read(buf,{type:'array',cellDates:true}); const ws=wb.Sheets[wb.SheetNames[0]]; const rows=XLSX.utils.sheet_to_json(ws,{defval:''}); if(!rows.length)return toast('읽을 행이 없습니다.');
+  if(type==='combined'){try{const parsed=combinedExcel(wb,rows);ocrPreview(parsed,file,periodId,'','엑셀 첫 번째 시트에서 불러왔습니다.');}catch(e){alert(e.message);}return;}
   importContext={file,type,periodId,rows,headers:Object.keys(rows[0])};renderImportWorkspace();
 }
 function importFields(type){return {
@@ -487,7 +456,7 @@ function applyImport(){
 }
 
 function exportBackup(){const blob=new Blob([JSON.stringify(state,null,2)],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=`고객판매수금_백업_${today()}.json`;a.click();URL.revokeObjectURL(a.href);}
-function importBackup(file){const rd=new FileReader();rd.onload=()=>{try{const x=JSON.parse(rd.result);if(!x.version)throw new Error();if(!confirm('현재 데이터를 백업파일로 덮어쓸까요?'))return;state=x;saveState();renderAll();toast('백업을 불러왔습니다.');}catch(e){toast('올바른 백업파일이 아닙니다.');}};rd.readAsText(file);}
+function importBackup(file){const rd=new FileReader();rd.onload=()=>{try{const x=JSON.parse(rd.result);if(!x.version)throw new Error();if(!confirm('현재 데이터를 백업파일로 덮어쓸까요?'))return;state=checkData(x);saveState();renderAll();toast('백업을 불러왔습니다.');}catch(e){toast('올바른 백업파일이 아닙니다.');}};rd.readAsText(file);}
 function clearSample(){if(!confirm('고객·상품은 남기고 모든 판매·수금·반품·예정·메모·업로드 기록을 비울까요?'))return;state.sales=[];state.payments=[];state.returns=[];state.paymentPlans=[];state.notes=[];state.imports=[];saveState();renderAll();toast('거래자료를 비웠습니다.');}
 
 
@@ -1296,5 +1265,75 @@ function inventoryItemModal(id){inventoryData();const i=state.inventoryItems.fin
 function inventoryMoveModal(id='',moveId=''){inventoryData();if(!state.inventoryItems.length)return inventoryItemModal();const m=state.inventoryMoves.find(x=>x.id===moveId)||{};openModal(moveId?'입·출고 수정':'입·출고 입력',`<div class="form-grid"><div class="field"><label>품목 *</label><input id="invPickSearch" autocomplete="off" placeholder="품목명·코드 검색" value="${esc(state.inventoryItems.find(i=>i.id===(m.itemId||id))?.name||'')}"><input id="invPick" type="hidden" value="${esc(m.itemId||id)}"><div id="invPickSuggestions" class="suggestion-list"></div></div><div class="field"><label>구분</label><select id="invType"><option value="in">입고</option><option value="out" ${m.type==='out'?'selected':''}>출고</option></select></div><div class="field"><label>날짜</label><input id="invDate" type="date" value="${esc(m.date||today())}"></div><div class="field"><label>수량 *</label><input id="invQty" type="number" min="0.001" step="0.001" value="${m.qty||''}"></div><div class="field full"><label>메모</label><input id="invMoveMemo" value="${esc(m.memo||'')}"></div></div>`,{saveText:'저장',onSave:()=>{const itemId=$('#invPick').value,qty=Number($('#invQty').value),date=$('#invDate').value,type=$('#invType').value;if(!state.inventoryItems.some(i=>i.id===itemId)||!Number.isFinite(qty)||qty<=0||!date)return toast('품목·날짜·수량을 확인하세요.');const old=m.itemId===itemId?(m.type==='in'?m.qty:-m.qty):0;const balance=inventoryBalance(itemId)-old+(type==='in'?qty:-qty);if(balance<0&&!confirm('재고가 마이너스가 됩니다. 저장할까요?'))return;const entry={id:moveId||uid('move'),itemId,qty,date,type,memo:$('#invMoveMemo').value};if(moveId)Object.assign(m,entry);else state.inventoryMoves.push(entry);saveState();closeModal();renderInventory();}});bindSearchField('invPick',()=>state.inventoryItems,i=>i.name,i=>i.code||'');}
 function inventoryHistory(id){const i=state.inventoryItems.find(x=>x.id===id);if(!i)return;const moves=state.inventoryMoves.filter(m=>m.itemId===id).sort((a,b)=>a.date.localeCompare(b.date));let balance=0;openModal(esc(i.name)+' 재고 내역',`<div class="muted">현재 재고 ${inventoryNumber(inventoryBalance(id))} ${esc(i.unit)} · ${esc(i.memo)}</div><div style="overflow:auto"><table><thead><tr><th>날짜</th><th>구분</th><th>수량</th><th>재고</th><th>메모</th><th>관리</th></tr></thead><tbody>${moves.map(m=>{balance+=m.type==='in'?m.qty:-m.qty;return `<tr><td>${dateLabel(m.date)}</td><td>${m.type==='in'?'입고':'출고'}</td><td>${inventoryNumber(m.qty)}</td><td>${inventoryNumber(balance)}</td><td>${esc(m.memo)}</td><td><button class="small" data-inv="editMove" data-id="${m.id}">수정</button> <button class="small" data-inv="deleteMove" data-id="${m.id}">삭제</button></td></tr>`}).join('')}</tbody></table></div>`,{wide:true});}
 document.addEventListener('click',e=>{const b=e.target.closest('[data-inv]');if(!b)return;const id=b.dataset.id;switch(b.dataset.inv){case 'history':inventoryHistory(id);break;case 'edit':inventoryItemModal(id);break;case 'move':inventoryMoveModal(id);break;case 'editMove':inventoryMoveModal('',id);break;case 'deleteMove':{const m=state.inventoryMoves.find(x=>x.id===id);if(m&&confirm('이 입·출고 기록을 삭제하고 재고를 다시 계산할까요?')){state.inventoryMoves=state.inventoryMoves.filter(x=>x.id!==id);saveState();renderInventory();inventoryHistory(m.itemId);}break;}}});
-saveState();renderAll();
+let cloud=null, cloudBase=null, cloudUser=null, stopRevision=null, cloudEpoch=0, cloudBusy=false, cloudDirty=false, cloudLatest=0, cloudTimer=null;
+function cloudStatus(s){$('#cloudStatus').textContent=s;}
+function cloudGate(message,{login=false,actions=[]}={}){
+ $('#cloudMessage').textContent=message;$('#cloudLogin').hidden=!login;$('#cloudGate').hidden=false;$('#appShell').inert=true;
+ const box=$('#cloudActions');box.replaceChildren();
+ for(const [label,callback] of actions){const b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=callback;box.append(b);}
+}
+function cloudOpen(){if(!cloudUser||cloudBusy||cloudDirty)return;$('#cloudGate').hidden=true;$('#appShell').hidden=false;$('#appShell').inert=false;}
+function freshData(){
+ const d=today(),p={id:uid('period'),name:d.slice(0,4)+'-1 영업기간',startDate:d,endDate:'',status:'active',createdAt:d};
+ return {version:4.7,selectedPeriodId:p.id,periods:[p],customers:[],products:[],sales:[],payments:[],returns:[],paymentPlans:[],notes:[],periodCustomers:[],imports:[],deletionHistory:[],inventoryItems:[],inventoryMoves:[],settings:{}};
+}
+function checkData(x){if(!x||!x.version||!['periods','customers','products','sales','payments','returns','paymentPlans','notes','periodCustomers','imports'].every(k=>Array.isArray(x[k]))||!x.periods.length)throw new Error('올바른 전체 백업 또는 서버 자료가 아닙니다.');return migrateState(x);}
+function installCloud(data){state=checkData(data);ensureV3State();inventoryData();currentView='dashboard';ui3.customer.selectedId='';ui3.customer.query='';ui3.customer.directory.periodIds=new Set([activePeriodId()]);ui3.customer.directory.selectedId='';ui3.stats.from='';ui3.stats.to='';importContext=null;closeModal();renderAll();}
+function draftDownload(){exportBackup();}
+function cloudError(e,draft=false){
+ cloudBusy=false;cloudDirty=draft;cloudStatus('연결 확인 필요');
+ const message=e?.code==='permission-denied'?'Firestore 접근이 거부되었습니다. 프로젝트와 보안규칙 게시 여부, 사용자 UID를 확인하세요.':e?.message||'서버 연결에 실패했습니다.';
+ const actions=[];
+ if(draft)actions.push(['변경 내용 백업',draftDownload]);
+ actions.push([draft?'최신 자료 다시 불러오기':'다시 연결',()=>{if(!draft||confirm('미저장 변경은 사라질 수 있습니다. 최신 서버 자료를 불러올까요?'))refreshCloud(true);}]);
+ actions.push(['로그아웃',()=>{if(!draft||confirm('저장되지 않은 변경이 사라질 수 있습니다. 로그아웃할까요?'))cloud.logout();}]);
+ cloudGate((draft?'저장 확인 실패 — 아직 저장된 것으로 간주하지 마세요.\n':'')+message,{actions});
+}
+async function refreshCloud(force=false){
+ if(!cloudUser||cloudBusy||(!force&&cloudDirty))return;
+ const epoch=cloudEpoch;cloudBusy=true;if(force)cloudGate('서버 자료 불러오는 중…');else cloudGate('다른 기기의 최신 자료를 불러오는 중…');
+ try{
+  const base=await cloud.load();if(epoch!==cloudEpoch)return;
+  cloudBase=base;cloudLatest=base.revision;cloudDirty=false;
+  if(!base.data){
+    cloudBusy=false;$('#appShell').hidden=true;
+    cloudGate('처음 연결했어요. 샘플 자료 없이 새로 시작하거나 기존 시험판 JSON 백업을 가져올 수 있습니다.',{actions:[
+     ['새로 시작',()=>{if(!cloudBusy){installCloud(freshData());saveState();}}],
+     ['기존 백업 불러오기',()=>{const f=document.createElement('input');f.type='file';f.accept='.json,application/json';f.onchange=async()=>{try{const file=f.files[0];if(!file||epoch!==cloudEpoch)return;const data=checkData(JSON.parse(await file.text()));if(!confirm('이 백업 전체를 최초 서버 자료로 등록할까요?'))return;installCloud(data);saveState();}catch(e){alert(e.message);}};f.click();}],
+     ['로그아웃',()=>cloud.logout()]
+    ]});return;
+  }
+  installCloud(base.data);cloudBusy=false;cloudStatus('동기화 완료');cloudOpen();
+ }catch(e){if(epoch===cloudEpoch)cloudError(e);}
+}
+function maybeRefresh(){
+ if(!cloudUser||cloudBusy||cloudDirty||!cloudBase||cloudLatest===cloudBase.revision)return;
+ if($('#modalRoot').children.length||importContext||currentView==='imports'&&$('#importWorkspace')?.children.length){cloudStatus('새 자료 있음 · 작업 완료 후 동기화');return;}
+ refreshCloud();
+}
+async function flushCloud(){
+ if(!cloudUser||!cloudBase||cloudBusy){if(cloudUser)cloudError(new Error('서버 연결 상태를 확인하세요.'),true);return;}
+ const epoch=cloudEpoch;cloudDirty=true;cloudBusy=true;cloudGate('Firebase에 저장 중…');cloudStatus('저장 중');
+ try{
+  ensureV3State();inventoryData();const data=JSON.parse(JSON.stringify(state));const base=await cloud.save(data,cloudBase);if(epoch!==cloudEpoch)return;
+  cloudBase=base;cloudLatest=Math.max(cloudLatest,base.revision);cloudBusy=false;cloudDirty=false;cloudStatus('저장 완료');cloudOpen();toast('저장 및 동기화 완료');maybeRefresh();
+ }catch(e){if(epoch===cloudEpoch)cloudError(e,true);}
+}
+async function initCloud(){
+ if(location.protocol==='file:'){cloudGate('이 버전은 Firebase 로그인용입니다. 압축을 푼 파일을 GitHub에 올리고 배포 주소로 접속해 주세요.');return;}
+ try{cloud=await import('./firebase-cloud.js');}catch(e){cloudGate('Firebase 모듈을 불러오지 못했습니다. 인터넷 연결을 확인하세요.',{actions:[['다시 시도',()=>location.reload()]]});return;}
+ $('#cloudLogin').onsubmit=async e=>{e.preventDefault();const btn=e.target.querySelector('button');btn.disabled=true;$('#cloudMessage').textContent='로그인 중…';try{await cloud.login($('#loginEmail').value.trim(),$('#loginPassword').value,$('#loginKeep').checked);$('#loginPassword').value='';}catch(e){$('#cloudMessage').textContent='로그인 실패. 이메일·비밀번호와 Firebase 인증 설정을 확인해 주세요.';}finally{btn.disabled=false;}};
+ $('#cloudLogout').onclick=()=>{if(confirm('로그아웃할까요?'))cloud.logout();};
+ cloud.watchAuth(async user=>{
+  const epoch=++cloudEpoch;stopRevision?.();stopRevision=null;clearInterval(cloudTimer);cloudTimer=null;cloudUser=null;cloudBase=null;cloudBusy=false;cloudDirty=false;cloudLatest=0;state=freshData();importContext=null;closeModal();$('#appShell').hidden=true;$('#appShell').inert=true;
+  for(const el of $$('.view'))el.replaceChildren();$('#toastRoot').replaceChildren();$('#topAlerts').replaceChildren();
+  if(!user){cloudGate('등록된 계정으로 로그인하세요.',{login:true});return;}
+  if(user.uid!==cloud.allowedUid){await cloud.logout();$('#cloudMessage').textContent='허용된 사용자 계정이 아닙니다.';return;}
+  cloudUser=user;await refreshCloud(true);if(epoch!==cloudEpoch)return;
+  try{stopRevision=cloud.watchRevision(r=>{cloudLatest=r;maybeRefresh();},e=>{if(!cloudBusy&&!cloudDirty)cloudError(e);});cloudTimer=setInterval(maybeRefresh,1500);}catch(e){cloudError(e);}
+ });
+ window.addEventListener('beforeunload',e=>{if(cloudDirty){e.preventDefault();e.returnValue='';}});
+}
+initCloud();
+
 })();

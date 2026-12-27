@@ -1,0 +1,15 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function approved() {
+      return request.auth != null
+        && request.auth.uid == 'egl7SZFeMweqqOilbGgbZZybiX82';
+    }
+    match /salesManagement/egl7SZFeMweqqOilbGgbZZybiX82 {
+      allow read, write: if approved();
+      match /parts/{partId} {
+        allow read, write: if approved();
+      }
+    }
+  }
+}

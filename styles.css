@@ -68,3 +68,26 @@ button,input,select,textarea{font:inherit} button{cursor:pointer;border:1px soli
 .ocr-cell-error{background:#fff2da!important}
 .ocr-totals{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
 .ocr-totals .field{flex:1;min-width:105px}
+
+/* 4.8: Individual receipt review */
+.pay-review-summary{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;padding:12px 14px;border:1px solid var(--line);border-radius:10px;background:#f8fafc}
+.pay-review-list{display:grid;gap:12px;margin:12px 0}
+.pay-review-card{border:1px solid var(--line);border-radius:12px;padding:14px;min-width:0}
+.pay-review-head{display:flex;justify-content:space-between;gap:10px;align-items:center;padding-bottom:10px;border-bottom:1px solid var(--line)}
+.pay-review-amount{color:#047857;font-size:18px}
+.pay-review-section{margin-top:12px}
+.pay-section-title{display:flex;align-items:center;justify-content:space-between;gap:7px;flex-wrap:wrap;font-weight:600;margin-bottom:5px}
+.pay-section-title .muted{font-size:12px;font-weight:400}
+.pay-sale-list{border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.pay-sale-row{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:8px;padding:8px 10px;border-bottom:1px solid var(--line)}
+.pay-sale-row:last-child{border-bottom:0}
+.pay-sale-row .muted{font-size:12px;margin-top:3px}
+.pay-sale-remaining{white-space:nowrap;font-size:13px}
+.pay-specific input{width:105px;max-width:100%}
+.pay-review-mode{margin-top:12px}
+.pay-review-mode select{max-width:100%}
+.pay-review-status{margin-top:7px;font-size:12px;overflow-wrap:anywhere}
+.pay-review-status.negative{color:var(--danger)}
+.pay-specific[hidden]{display:none!important}
+#modalSave:disabled{opacity:.45;cursor:not-allowed}
+@media(max-width:620px){.pay-review-card{padding:10px}.pay-sale-row{grid-template-columns:minmax(0,1fr) auto}.pay-specific{grid-column:1/-1}.pay-specific input{width:100%;box-sizing:border-box}.pay-review-amount{font-size:16px}}

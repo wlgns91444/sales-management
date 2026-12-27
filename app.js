@@ -392,13 +392,133 @@ function ocrPreview(data,file,periodId,url,raw){
  const rows=$$('#ocrRows tr').map(tr=>[...tr.querySelectorAll('input')].map(i=>i.value.trim()));const totals=$$('#ocrTotals input').map(i=>i.value.trim());const name=cleanOcrProduct($('#ocrProduct').value);const validDate=d=>/^20\d{2}-\d{2}-\d{2}$/.test(d)&&!isNaN(Date.parse(d))&&new Date(d).toISOString().slice(0,10)===d;const validNum=v=>/^\d+$/.test(v)&&Number.isSafeInteger(Number(v));if(!name||!rows.length||rows.some(r=>!/^\d{5}$/.test(r[0])||!r[1]||!validDate(r[3])||r.slice(5).some(v=>!validNum(v))||+r[6]<=0||+r[5]*+r[6]!==+r[7]||+r[7]-+r[8]!==+r[9]))return alert('고객코드, 날짜, 수량 및 금액 계산을 확인하세요.');const sums=[rows.length,...[6,7,8,9].map(i=>rows.reduce((a,r)=>a+Number(r[i]),0))];if(totals.some((v,i)=>!validNum(v)||+v!==sums[i]))return alert('원본 합계와 판독 합계가 다릅니다: '+sums.join(' / '));if(new Set(rows.map(r=>r[0])).size!==rows.length)return alert('중복 고객코드가 있습니다.');const date=rows.map(r=>r[3]).sort().pop();const p=state.periods.find(p=>p.id===periodId);if(!p||date<p.startDate||(p.endDate&&date>p.endDate))return alert('판매일이 선택한 영업기간 밖입니다.');ocrMatch(rows,name,date,file,periodId,data.rawProduct,url,data.excel);
  }});$('#ocrAdd').onclick=()=>$('#ocrRows').insertAdjacentHTML('beforeend',rowHtml([]));$('#ocrRows').onclick=e=>{if(e.target.classList.contains('ocrRemove'))e.target.closest('tr').remove();};
 }
-function ocrMatch(rows,name,date,file,periodId,rawProduct,url,isExcel=false){
+function ocrMatch(rows,name,date,file,periodId,rawProduct,url,isExcel=false,previous=null){
  const matches=state.products.filter(p=>norm(cleanOcrProduct(p.name))===norm(name));const choices=rows.map(r=>{const same=state.customers.filter(c=>String(c.code)===r[0]);const exact=same.filter(c=>norm(c.name)===norm(r[1])&&c.status!=='deleted');return {r,same,exact};});
- openModal('고객·상품 등록 확인',`<p>판매·수금일 ${date} · ${rows.length}건</p><label>상품 ${esc(name)} <select id="ocrProductMatch">${matches.filter(p=>p.active!==false&&!p.deleted).map(p=>`<option value="${esc(p.id)}">기존: ${esc(p.name)}</option>`).join('')}<option value="new" ${matches.length?'':'selected'}>신규 상품 등록: ${esc(name)}</option></select></label><div style="overflow:auto"><table><thead><tr><th>고객코드</th><th>고객명 / 전화 / 반명</th><th>연결 확인 <button type="button" id="ocrSelectNew" class="small">신규 일괄 선택</button></th></tr></thead><tbody>${choices.map(({r,same,exact},i)=>`<tr><td>${esc(r[0])}</td><td>${esc(r[1])} / ${esc(r[2])} / ${esc(r[4])}</td><td><select id="ocrC${i}">${exact.length===1?`<option value="${esc(exact[0].id)}">기존 고객 연결</option>`:`<option value="">선택 필요</option>${same.map(c=>`<option value="${esc(c.id)}">기존 코드: ${esc(c.name)} (${esc(c.phone)})</option>`).join('')}<option value="new">신규 고객 등록</option>`}</select>${same.length&&!exact.length?' ⚠ 코드·이름 불일치':''}${state.customers.some(c=>norm(c.name)===norm(r[1])&&String(c.code)!==r[0])?' ⚠ 동명이인/코드 변경 확인':''}</td></tr>`).join('')}</tbody></table></div><p>입금액은 기본적으로 해당 상품 판매건에 배정합니다. 아래에서 선입선출도 선택할 수 있습니다. 신규 등록과 거래 반영은 최종 확인 후 동시에 저장됩니다.</p><p><label>수금 배정 <select id="ocrPayMode"><option value="specific">이번 상품 판매건</option><option value="fifo">선입선출 (오래된 판매건부터)</option></select></label></p>`,{wide:true,saveText:'최종 반영',onSave:()=>{
- const ids=rows.map((r,i)=>$('#ocrC'+i).value),pid=$('#ocrProductMatch').value;const payMode=$('#ocrPayMode').value;if(ids.some(x=>!x))return alert('모든 고객 연결을 선택하세요.');if(ids.some((id,i)=>id!=='new'&&norm(customer(id)?.name)!==norm(rows[i][1])))return alert('고객코드와 이름이 일치하지 않습니다. 기존 고객 또는 원본을 확인하고 수정해 주세요.');if(ids.some((id,i)=>id!=='new'&&customer(id)?.status==='deleted'))return alert('삭제된 고객은 먼저 복구하세요.');if(ids.some((id,i)=>id==='new'&&choices[i].same.length))return alert('이미 사용 중인 고객코드입니다. 기존 고객정보를 확인한 뒤 다시 시도하세요.');if(pid==='new'&&matches.length)return alert('같은 상품명이 이미 있습니다. 상품 상태를 확인하세요.');if(rows.some((r,i)=>state.sales.some(s=>s.periodId===periodId&&s.date===date&&(s.customerId===ids[i]||customer(s.customerId)?.code===r[0])&&norm(cleanOcrProduct(s.productName||product(s.productId)?.name||''))===norm(name))))return alert('같은 날짜·고객·상품 판매가 이미 있습니다. 중복 반영을 차단했습니다.');if(!confirm('고객/상품 등록 및 판매·수금 '+rows.length+'행을 반영할까요?'))return;
- const old=JSON.stringify(state);try{let p=product(pid);if(!p){p={id:uid('prod'),name,code:'',price:+rows[0][5],memo:'',active:true};state.products.push(p);}rows.forEach((r,i)=>{let c=customer(ids[i]);if(!c){c={id:uid('cus'),code:r[0],name:r[1],phone:r[2],address:'',memo:r[4]?'반명: '+r[4]:'',status:'active',registrationDate:r[3],registrationPeriodId:periodId,createdAt:today()};state.customers.push(c);}if(!state.periodCustomers.some(x=>x.periodId===periodId&&x.customerId===c.id))state.periodCustomers.push({periodId,customerId:c.id,active:true});const sale={id:uid('sale'),periodId,customerId:c.id,date,productId:p.id,productName:p.name,qty:+r[6],unitPrice:+r[5],amount:+r[7],source:isExcel?'combinedExcel':'ocr',rawProduct,createdAt:today()};state.sales.push(sale);if(+r[8])state.payments.push({id:uid('pay'),periodId,customerId:c.id,date,amount:+r[8],method:isExcel?'엑셀 업로드':'이미지 업로드',allocationMode:payMode,allocations:payMode==='fifo'?allocateFIFO(c.id,+r[8],periodId):[{saleId:sale.id,amount:+r[8]}],source:isExcel?'combinedExcel':'ocr',createdAt:today()});});state.imports.push({id:uid('imp'),typeLabel:isExcel?'엑셀 판매·수금':'이미지 판매·수금',fileName:file.name,periodId,result:rows.length+'행 반영',createdAt:new Date().toISOString()});saveState();}catch(e){state=JSON.parse(old);return alert('저장 실패: '+e.message);}if(url)URL.revokeObjectURL(url);closeModal();renderAll();toast(isExcel?'엑셀 반영 완료':'이미지 반영 완료');
+ openModal('고객·상품 등록 확인',`<p>판매·수금일 ${date} · ${rows.length}건</p><label>상품 ${esc(name)} <select id="ocrProductMatch">${matches.filter(p=>p.active!==false&&!p.deleted).map(p=>`<option value="${esc(p.id)}">기존: ${esc(p.name)}</option>`).join('')}<option value="new" ${matches.length?'':'selected'}>신규 상품 등록: ${esc(name)}</option></select></label><div style="overflow:auto"><table><thead><tr><th>고객코드</th><th>고객명 / 전화 / 반명</th><th>연결 확인 <button type="button" id="ocrSelectNew" class="small">신규 일괄 선택</button></th></tr></thead><tbody>${choices.map(({r,same,exact},i)=>`<tr><td>${esc(r[0])}</td><td>${esc(r[1])} / ${esc(r[2])} / ${esc(r[4])}</td><td><select id="ocrC${i}">${exact.length===1?`<option value="${esc(exact[0].id)}">기존 고객 연결</option>`:`<option value="">선택 필요</option>${same.map(c=>`<option value="${esc(c.id)}">기존 코드: ${esc(c.name)} (${esc(c.phone)})</option>`).join('')}<option value="new">신규 고객 등록</option>`}</select>${same.length&&!exact.length?' ⚠ 코드·이름 불일치':''}${state.customers.some(c=>norm(c.name)===norm(r[1])&&String(c.code)!==r[0])?' ⚠ 동명이인/코드 변경 확인':''}</td></tr>`).join('')}</tbody></table></div><p class="muted">다음 단계에서 입금액이 있는 고객별로 당일 구매내역과 기존 미수내역을 확인하고 수금 배정을 선택합니다.</p>`,{wide:true,saveText:rows.some(r=>+r[8]>0)?'입금내역 확인':'최종 반영',onSave:()=>{
+ const ids=rows.map((r,i)=>$('#ocrC'+i).value),pid=$('#ocrProductMatch').value;if(ids.some(x=>!x))return alert('모든 고객 연결을 선택하세요.');if(ids.some((id,i)=>id!=='new'&&norm(customer(id)?.name)!==norm(rows[i][1])))return alert('고객코드와 이름이 일치하지 않습니다. 기존 고객 또는 원본을 확인하고 수정해 주세요.');if(ids.some((id,i)=>id!=='new'&&customer(id)?.status==='deleted'))return alert('삭제된 고객은 먼저 복구하세요.');if(ids.some((id,i)=>id==='new'&&choices[i].same.length))return alert('이미 사용 중인 고객코드입니다. 기존 고객정보를 확인한 뒤 다시 시도하세요.');if(pid==='new'&&matches.length)return alert('같은 상품명이 이미 있습니다. 상품 상태를 확인하세요.');if(rows.some((r,i)=>state.sales.some(s=>s.periodId===periodId&&s.date===date&&(s.customerId===ids[i]||customer(s.customerId)?.code===r[0])&&norm(cleanOcrProduct(s.productName||product(s.productId)?.name||''))===norm(name))))return alert('같은 날짜·고객·상품 판매가 이미 있습니다. 중복 반영을 차단했습니다.');
+ const base=state, draft=structuredClone(state),receipts=[];try{let p=draft.products.find(p=>p.id===pid);if(!p){p={id:uid('prod'),name,code:'',price:+rows[0][5],memo:'',active:true};draft.products.push(p);}rows.forEach((r,i)=>{let c=draft.customers.find(c=>c.id===ids[i]);if(!c){c={id:uid('cus'),code:r[0],name:r[1],phone:r[2],address:'',memo:r[4]?'반명: '+r[4]:'',status:'active',registrationDate:r[3],registrationPeriodId:periodId,createdAt:today()};draft.customers.push(c);}if(!draft.periodCustomers.some(x=>x.periodId===periodId&&x.customerId===c.id))draft.periodCustomers.push({periodId,customerId:c.id,active:true});const sale={id:uid('sale'),periodId,customerId:c.id,date,productId:p.id,productName:p.name,qty:+r[6],unitPrice:+r[5],amount:+r[7],source:isExcel?'combinedExcel':'ocr',rawProduct,createdAt:today()};draft.sales.push(sale);if(+r[8])receipts.push({customerId:c.id,periodId,date,amount:+r[8],newSaleId:sale.id,method:isExcel?'엑셀 업로드':'이미지 업로드',source:isExcel?'combinedExcel':'ocr'});});
+ const finish=payments=>{if(state!==base)return alert('최신 자료가 변경됐습니다. 다시 업로드해 주세요.');draft.payments.push(...payments);draft.imports.push({id:uid('imp'),typeLabel:isExcel?'엑셀 판매·수금':'이미지 판매·수금',fileName:file.name,periodId,result:rows.length+'행 반영 · 수금 '+payments.length+'건',createdAt:new Date().toISOString()});state=draft;if(url)URL.revokeObjectURL(url);closeModal();saveState();renderAll();};
+ if(receipts.length){openImportPaymentReview(draft,receipts,finish,()=>ocrMatch(rows,name,date,file,periodId,rawProduct,url,isExcel,{ids,pid}));}else if(confirm('고객/상품 등록 및 판매 '+rows.length+'행을 반영할까요?'))finish([]);
+ }catch(e){alert('반영 준비 실패: '+e.message);}
  }});
+ if(previous){$('#ocrProductMatch').value=previous.pid;previous.ids.forEach((id,i)=>$('#ocrC'+i).value=id);}
  $('#ocrSelectNew').onclick=()=>{choices.forEach(({r,same},i)=>{if(!same.length&&!state.customers.some(c=>norm(c.name)===norm(r[1])))$('#ocrC'+i).value='new';});};
+}
+
+// All sales and customers in these imports are staged in a private draft.
+// Nothing is written until each positive receipt has an explicit allocation decision.
+function reviewSaleCandidates(draft, receipt){
+ return draft.sales.filter(s=>s.customerId===receipt.customerId&&s.periodId===receipt.periodId&&s.date<=receipt.date)
+  .sort((a,b)=>a.date.localeCompare(b.date)||a.id.localeCompare(b.id));
+}
+function evaluateImportPayments(draft,receipts,decisions){
+ const working={...draft,payments:[...draft.payments]},results=[];
+ function allocate(sales,amount){let left=amount;const allocations=[];for(const s of sales){const use=Math.min(left,saleOutstanding(s,working));if(use>0){allocations.push({saleId:s.id,amount:use});left-=use;}}return allocations;}
+ receipts.forEach((receipt,i)=>{
+  const decision=decisions[i]||{}, candidates=reviewSaleCandidates(draft,receipt);
+  const available=Object.fromEntries(candidates.map(s=>[s.id,saleOutstanding(s,working)]));
+  let allocations=[],error='';
+  if(decision.mode==='new'&&receipt.newSaleId){
+   allocations=allocate(candidates.filter(s=>s.id===receipt.newSaleId),receipt.amount);
+  }else if(decision.mode==='today'){
+   allocations=allocate(candidates.filter(s=>s.date===receipt.date),receipt.amount);
+  }else if(decision.mode==='fifo'){
+   // Exclude sales dated after the actual receipt, even when imported out of order.
+   allocations=allocate(candidates,receipt.amount);
+  }else if(decision.mode==='specific'){
+   for(const [saleId,raw] of Object.entries(decision.amounts||{})){
+    if(raw===''||raw==='0')continue;
+    const amount=Number(raw);
+    if(!/^\d+$/.test(String(raw))||!Number.isSafeInteger(amount)||amount<=0||!Object.hasOwn(available,saleId)||amount>available[saleId]){error='판매건별 미수액 이내로 배정금액을 입력해 주세요.';break;}
+    allocations.push({saleId,amount});
+   }
+   if(!error&&!allocations.length)error='배정할 판매건과 금액을 입력해 주세요.';
+   if(!error&&allocations.reduce((a,x)=>a+x.amount,0)>receipt.amount)error='배정합계가 입금액보다 큽니다.';
+  }else if(decision.mode==='credit'){
+   allocations=[];
+  }else error='수금 배정 방식을 선택해 주세요.';
+  const allocated=allocations.reduce((a,x)=>a+x.amount,0),unallocated=receipt.amount-allocated;
+  if(error){allocations=[];}
+  const payment=error?null:{id:receipt.paymentId||'review_'+i,periodId:receipt.periodId,customerId:receipt.customerId,date:receipt.date,amount:receipt.amount,method:receipt.method,allocationMode:decision.mode==='fifo'?'fifo':'specific',allocations,source:receipt.source,createdAt:today()};
+  if(payment)working.payments.push(payment);
+  results.push({error,available,allocated:error?0:allocated,unallocated:error?receipt.amount:unallocated,payment});
+ });
+ return results;
+}
+function openImportPaymentReview(draft,receipts,onFinish,onBack=null){
+ const decisions=receipts.map(()=>({mode:'',amounts:{}}));
+ receipts.forEach(r=>r.paymentId=uid('pay'));
+ const total=receipts.reduce((n,r)=>n+r.amount,0);
+ const saleRows=(sales,i,allowInputs)=>sales.length?'<div class="pay-sale-list">'+sales.map(s=>{
+  const outstanding=saleOutstanding(s,draft),fresh=s.id===receipts[i].newSaleId;
+  return `<div class="pay-sale-row"><div><span>${esc(dateLabel(s.date))} · ${esc(s.productName||'-')}${fresh?' <span class="badge sale">이번 등록</span>':''}</span><div class="muted">수량 ${esc(s.qty??'-')} · 판매 ${money(s.amount)}</div></div><div class="pay-sale-remaining">미수 <strong data-review-rem="${i}" data-sale="${esc(s.id)}">${money(outstanding)}</strong></div>${allowInputs?`<div class="pay-specific" hidden><input type="text" inputmode="numeric" pattern="[0-9]*" placeholder="배정액" aria-label="${esc(s.productName)} ${esc(s.date)} 배정액" data-review-amount="${i}" data-sale="${esc(s.id)}"></div>`:''}</div>`;
+ }).join('')+'</div>':'<div class="muted">해당 내역 없음</div>';
+ openModal('입금내역별 수금 배정',`<div class="pay-review-summary"><strong>입금 ${receipts.length}건 · 총 ${money(total)}</strong><span id="payReviewProgress" class="muted"></span></div><p class="muted">입금액이 있는 고객만 표시됩니다. 고객별로 당일 구매내역과 기존 미수를 보고 배정 방식을 선택하세요. 최종 반영 전에는 저장되지 않습니다.</p><div class="pay-review-list">${receipts.map((r,i)=>{
+  const c=draft.customers.find(c=>c.id===r.customerId);
+  const sales=reviewSaleCandidates(draft,r),sameDay=sales.filter(s=>s.date===r.date),older=sales.filter(s=>s.date<r.date&&saleOutstanding(s,draft)>0);
+  return `<section class="pay-review-card"><div class="pay-review-head"><div><strong>${esc(c?.name||'-')}</strong> <span class="muted">${esc(c?.code||'-')}</span><div class="muted">입금일 ${dateLabel(r.date)}</div></div><div class="align-right"><span class="muted">입금액</span><br><strong class="pay-review-amount">${money(r.amount)}</strong></div></div>
+  <div class="pay-review-section"><div class="pay-section-title">당일 구매내역 <span class="muted">${sameDay.length}건 · ${money(sameDay.reduce((a,s)=>a+num(s.amount),0))}</span></div>${saleRows(sameDay,i,true)}</div>
+  <div class="pay-review-section"><div class="pay-section-title">이전 미수 판매건 <span class="muted">${older.length}건 · ${money(older.reduce((a,s)=>a+saleOutstanding(s,draft),0))}</span></div>${saleRows(older,i,true)}</div>
+  <div class="field pay-review-mode"><label for="reviewMode${i}">수금 배정 방식 *</label><select id="reviewMode${i}" data-review-mode="${i}"><option value="">선택해 주세요</option>${r.newSaleId?'<option value="new">이번 상품 판매건</option>':''}${sameDay.length?'<option value="today">당일 구매건에 배정</option>':''}<option value="fifo">선입선출 (오래된 미수부터)</option><option value="specific">특정 판매건 · 금액 직접 지정</option><option value="credit">선수금 / 미배정 수금</option></select></div><div id="reviewStatus${i}" class="pay-review-status muted">배정 방식을 선택해 주세요.</div></section>`;
+ }).join('')}</div><div id="payReviewTotals" class="pay-review-summary"></div>`,{wide:true,saveText:'최종 반영',onSave:()=>{
+  const results=refresh();
+  if(results.some(r=>r.error)){alert('모든 입금내역의 배정 방식을 확인해 주세요.');return;}
+  const remainder=results.reduce((a,r)=>a+r.unallocated,0);
+  if(!confirm((receipts.some(r=>r.newSaleId)?'판매내역 및 ':'')+'수금 '+receipts.length+'건을 반영할까요?'+(remainder?'\n미배정 수금 '+money(remainder)+'은 선수금으로 남습니다.':'')))return;
+  onFinish(results.map(r=>r.payment));
+ }});
+ const refresh=()=>{
+  const results=evaluateImportPayments(draft,receipts,decisions);
+  results.forEach((r,i)=>{
+   const status=$('#reviewStatus'+i);
+   const details=r.payment?.allocations.map(a=>{const s=draft.sales.find(s=>s.id===a.saleId);return dateLabel(s?.date)+' '+(s?.productName||'')+' '+money(a.amount);})||[];
+   status.textContent=r.error?r.error:'배정 '+money(r.allocated)+(details.length?' · '+details.join(' / '):'')+(r.unallocated?' · 미배정 '+money(r.unallocated):'');
+   status.classList.toggle('negative',!!r.error&&!!decisions[i].mode);
+   $$('[data-review-rem="'+i+'"]').forEach(el=>el.textContent=money(r.available[el.dataset.sale]??0));
+   $$('[data-review-amount="'+i+'"]').forEach(el=>{el.parentElement.hidden=decisions[i].mode!=='specific';el.disabled=!(r.available[el.dataset.sale]>0)&&!el.value;});
+  });
+  const ready=results.filter(r=>!r.error).length,allocated=results.reduce((a,r)=>a+r.allocated,0),remainder=results.filter(r=>!r.error).reduce((a,r)=>a+r.unallocated,0);
+  $('#payReviewProgress').textContent='배정 확인 '+ready+' / '+receipts.length+'건';
+  $('#payReviewTotals').textContent='배정 '+money(allocated)+' · 미배정 '+money(remainder)+' · 확인 필요 '+(receipts.length-ready)+'건';
+  $('#modalSave').disabled=ready!==receipts.length;
+  return results;
+ };
+ $$('[data-review-mode]').forEach(el=>el.onchange=()=>{decisions[+el.dataset.reviewMode].mode=el.value;refresh();});
+ $$('[data-review-amount]').forEach(el=>el.oninput=()=>{decisions[+el.dataset.reviewAmount].amounts[el.dataset.sale]=el.value.trim();refresh();});
+ if(onBack){const b=document.createElement('button');b.type='button';b.textContent='이전';b.onclick=onBack;$('.modal-foot').prepend(b);}
+ refresh();
+}
+
+// Standalone payment spreadsheets also use the same per-receipt review.
+function stagePaymentImport(x,mapping){
+ const draft=structuredClone(state),base=state,receipts=[];
+ if(!mapping.date||!mapping.amount||(!mapping.customerName&&!mapping.customerCode))return alert('입금일, 입금액, 고객명 또는 고객코드를 연결해 주세요.');
+ for(let i=0;i<x.rows.length;i++){
+  const row=x.rows[i],v=k=>mapping[k]?row[mapping[k]]:'',amount=Number(String(v('amount')).replace(/[원,\s]/g,''));
+  if(!Number.isSafeInteger(amount)||amount<0)return alert((i+2)+'행 입금액을 확인하세요.');
+  if(!amount)continue;
+  const name=String(v('customerName')||'').trim(),code=String(v('customerCode')||'').trim(),rawDate=v('date');
+  if(!rawDate)return alert((i+2)+'행 입금일을 확인하세요.');
+  const rawText=String(rawDate).trim(),match=rawText.match(/^(20\d{2})[-./]?(\d{1,2})[-./]?(\d{1,2})$/);
+  const date=rawDate instanceof Date&&!isNaN(rawDate)?formatCell(rawDate):match?match[1]+'-'+pad(match[2])+'-'+pad(match[3]):'';
+  if(!date||isNaN(Date.parse(date))||new Date(date).toISOString().slice(0,10)!==date)return alert((i+2)+'행 입금일을 YYYY-MM-DD 형식으로 확인하세요.');
+  const period=draft.periods.find(p=>p.id===x.periodId);
+  if(!period||date<period.startDate||(period.endDate&&date>period.endDate))return alert((i+2)+'행 입금일이 선택한 영업기간 밖입니다.');
+  let candidates=code?draft.customers.filter(c=>String(c.code)===code):draft.customers.filter(c=>name&&norm(c.name)===norm(name));
+  if(code&&!candidates.length&&/^\d{1,4}$/.test(code))candidates=draft.customers.filter(c=>String(c.code)===code.padStart(5,'0'));
+  if(candidates.length!==1||candidates[0].status==='deleted'||(name&&norm(candidates[0].name)!==norm(name)))return alert((i+2)+'행 고객을 정확히 확인할 수 없습니다. 고객코드와 이름을 확인하고 신규 고객이면 먼저 등록해 주세요.');
+  const c=candidates[0];
+  if(!draft.periodCustomers.some(p=>p.periodId===x.periodId&&p.customerId===c.id))draft.periodCustomers.push({periodId:x.periodId,customerId:c.id,active:true});
+  receipts.push({customerId:c.id,periodId:x.periodId,date,amount,method:'업로드',source:'import'});
+ }
+ if(!receipts.length)return alert('입금액이 있는 행이 없습니다.');
+ receipts.sort((a,b)=>a.date.localeCompare(b.date));
+ openImportPaymentReview(draft,receipts,payments=>{
+  if(state!==base)return alert('최신 자료가 변경됐습니다. 다시 업로드해 주세요.');
+  draft.payments.push(...payments);
+  draft.imports.push({id:uid('imp'),typeLabel:'수금',fileName:x.file.name,periodId:x.periodId,result:'수금 '+payments.length+'건 반영',createdAt:new Date().toISOString()});
+  state=draft;importContext=null;closeModal();saveState();renderAll();
+ });
 }
 
 function combinedExcel(wb,rows){
@@ -434,14 +554,14 @@ function importFields(type){return {
 function guessHeader(field,headers){const syn={date:['일자','날짜','판매일','입금일','반품일','거래일'],customerName:['고객명','회원명','성명','이름'],customerCode:['고객코드','회원코드','코드'],phone:['전화','연락처','전화번호'],productName:['상품','품목','제품','품명','판매상품','반품상품'],productCode:['상품코드','품목코드','제품코드'],amount:['금액','판매금액','실매출','입금액','수금액','반품액'],sales:['실매출','판매총액'],returns:['반품액','반품총액'],payments:['입금액','수금액'],balance:['미입금액','미수금','잔액']}[field]||[];return headers.find(h=>syn.some(s=>norm(h).includes(norm(s))))||'';}
 function renderImportWorkspace(){
   const x=importContext;if(!x)return;const fields=importFields(x.type);
-  $('#importWorkspace').innerHTML=`<div class="card"><h3>열 연결 및 미리보기</h3><div class="form-grid" style="margin-top:12px">${fields.map(([key,label])=>`<div class="field"><label>${label}</label><select class="map-select" data-key="${key}"><option value="">연결 안 함</option>${x.headers.map(h=>`<option value="${esc(h)}" ${guessHeader(key,x.headers)===h?'selected':''}>${esc(h)}</option>`).join('')}</select></div>`).join('')}${x.type==='payment'?`<div class="field full"><label>수금 반영 방식</label><select id="importPayMode"><option value="fifo">선입선출</option><option value="specific">행별로 특정 판매건 선택 팝업</option></select></div>`:''}</div><div class="import-preview table-wrap" style="margin-top:12px"><table class="table"><thead><tr>${x.headers.map(h=>`<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${x.rows.slice(0,8).map(r=>`<tr>${x.headers.map(h=>`<td>${esc(formatCell(r[h]))}</td>`).join('')}</tr>`).join('')}</tbody></table></div><div class="actions" style="margin-top:12px"><button class="primary" data-action="applyImport">${x.rows.length}행 반영</button><button data-action="cancelImport">취소</button></div></div>`;
+  $('#importWorkspace').innerHTML=`<div class="card"><h3>열 연결 및 미리보기</h3><div class="form-grid" style="margin-top:12px">${fields.map(([key,label])=>`<div class="field"><label>${label}</label><select class="map-select" data-key="${key}"><option value="">연결 안 함</option>${x.headers.map(h=>`<option value="${esc(h)}" ${guessHeader(key,x.headers)===h?'selected':''}>${esc(h)}</option>`).join('')}</select></div>`).join('')}</div><div class="import-preview table-wrap" style="margin-top:12px"><table class="table"><thead><tr>${x.headers.map(h=>`<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${x.rows.slice(0,8).map(r=>`<tr>${x.headers.map(h=>`<td>${esc(formatCell(r[h]))}</td>`).join('')}</tr>`).join('')}</tbody></table></div><div class="actions" style="margin-top:12px"><button class="primary" data-action="applyImport">${x.rows.length}행 반영</button><button data-action="cancelImport">취소</button></div></div>`;
 }
 function formatCell(v){if(v instanceof Date)return `${v.getFullYear()}-${pad(v.getMonth()+1)}-${pad(v.getDate())}`;return String(v??'');}
 function normalizeDate(v){if(v instanceof Date)return `${v.getFullYear()}-${pad(v.getMonth()+1)}-${pad(v.getDate())}`;const s=String(v||'').trim();if(!s)return today();const m=s.match(/(20\d{2})\D?(\d{1,2})\D?(\d{1,2})/);if(m)return `${m[1]}-${pad(m[2])}-${pad(m[3])}`;const m2=s.match(/(\d{1,2})\D+(\d{1,2})/);if(m2)return `${new Date().getFullYear()}-${pad(m2[1])}-${pad(m2[2])}`;return today();}
 function findOrCreateCustomer(name,code,phone,periodId){let c=code?state.customers.find(x=>String(x.code)===String(code).trim()):null;if(!c){const same=state.customers.filter(x=>norm(x.name)===norm(name));if(same.length===1)c=same[0];else if(same.length>1)return {error:'동명이인 확인 필요'};}if(!c){if(!name)return {error:'고객명 없음'};c={id:uid('cus'),name:String(name).trim(),code:String(code||'').trim(),phone:String(phone||'').trim(),address:'',memo:'',status:'active',registrationDate:today(),registrationPeriodId:periodId,createdAt:today()};state.customers.push(c);}if(!state.periodCustomers.some(x=>x.periodId===periodId&&x.customerId===c.id))state.periodCustomers.push({periodId,customerId:c.id,active:true});return {customer:c};}
 function findOrCreateProduct(name,code){let p=code?state.products.find(x=>String(x.code)===String(code).trim()):null;if(!p&&name)p=state.products.find(x=>norm(x.name)===norm(name));if(!p){if(!name)return null;p={id:uid('prod'),name:String(name).trim(),code:String(code||'').trim(),price:0,memo:'',active:true};state.products.push(p);}return p;}
 function applyImport(){
-  const x=importContext;if(!x)return;const mapping={};$$('.map-select').forEach(s=>mapping[s.dataset.key]=s.value);let ok=0,skip=0;const errors=[];
+  const x=importContext;if(!x)return;const mapping={};$$('.map-select').forEach(s=>mapping[s.dataset.key]=s.value);if(x.type==='payment')return stagePaymentImport(x,mapping);let ok=0,skip=0;const errors=[];
   for(let i=0;i<x.rows.length;i++){
     const r=x.rows[i],v=k=>mapping[k]?r[mapping[k]]:'';
     if(x.type==='customer'){const f=findOrCreateCustomer(v('customerName'),v('customerCode'),v('phone'),x.periodId);if(f.error){skip++;errors.push(`${i+2}행 ${f.error}`);}else ok++;continue;}
@@ -449,7 +569,7 @@ function applyImport(){
     if(x.type==='summary'){const f=findOrCreateCustomer(v('customerName'),v('customerCode'),v('phone'),x.periodId);if(f.error){skip++;errors.push(`${i+2}행 ${f.error}`);}else ok++;continue;}
     const f=findOrCreateCustomer(v('customerName'),v('customerCode'),'',x.periodId);if(f.error){skip++;errors.push(`${i+2}행 ${f.error}`);continue;}const c=f.customer;
     if(x.type==='sale'){const p=findOrCreateProduct(v('productName'),'');const amount=num(v('amount'));if(!p||amount<=0){skip++;continue;}state.sales.push({id:uid('sale'),periodId:x.periodId,customerId:c.id,date:normalizeDate(v('date')),productId:p.id,productName:p.name,qty:1,unitPrice:amount,amount,source:'import',createdAt:today()});ok++;}
-    if(x.type==='payment'){const amount=num(v('amount'));if(amount<=0){skip++;continue;}let mode=$('#importPayMode')?.value||'fifo',allocations=[];if(mode==='fifo')allocations=allocateFIFO(c.id,amount,x.periodId);else{const open=customerSales(c.id,x.periodId).filter(s=>saleOutstanding(s)>0).sort((a,b)=>a.date.localeCompare(b.date));if(open.length){const answer=prompt(`${c.name} ${money(amount)} 수금\n특정 판매건 번호를 입력하세요.\n${open.map((s,j)=>`${j+1}. ${dateLabel(s.date)} ${s.productName} 미수 ${money(saleOutstanding(s))}`).join('\n')}\n취소 시 해당 행을 건너뜁니다.`);const s=open[num(answer)-1];if(!s){skip++;continue;}allocations=[{saleId:s.id,amount:Math.min(amount,saleOutstanding(s))}];}else allocations=[];}state.payments.push({id:uid('pay'),periodId:x.periodId,customerId:c.id,date:normalizeDate(v('date')),amount,method:'업로드',allocationMode:mode,allocations,source:'import',createdAt:today()});ok++;}
+
     if(x.type==='return'){const amount=num(v('amount')),pname=String(v('productName')||'').trim();const sale=customerSales(c.id,x.periodId).filter(s=>saleOutstanding(s)>0&&(!pname||norm(s.productName)===norm(pname))).sort((a,b)=>a.date.localeCompare(b.date))[0];if(!sale||amount<=0){skip++;continue;}state.returns.push({id:uid('ret'),saleId:sale.id,periodId:x.periodId,customerId:c.id,registerDate:normalizeDate(v('date')),dueDate:normalizeDate(v('date')),originalDueDate:normalizeDate(v('date')),completionDate:normalizeDate(v('date')),amount:Math.min(amount,num(sale.amount)-completedReturnsForSale(sale.id)),returnType:amount>=sale.amount?'full':'partial',status:'completed',productName:sale.productName,source:'import',memo:'업로드 반품'});ok++;}
   }
   state.imports.push({id:uid('imp'),typeLabel:{sale:'판매',payment:'수금',return:'반품',customer:'고객명단',product:'상품목록',summary:'집계표'}[x.type],fileName:x.file.name,periodId:x.periodId,result:`성공 ${ok}건 · 건너뜀 ${skip}건${errors.length?' · '+errors.slice(0,2).join(', '):''}`,createdAt:new Date().toISOString()});saveState();importContext=null;renderAll();toast(`업로드 완료: ${ok}건 반영, ${skip}건 건너뜀`);
@@ -1275,7 +1395,7 @@ function cloudGate(message,{login=false,actions=[]}={}){
 function cloudOpen(){if(!cloudUser||cloudBusy||cloudDirty)return;$('#cloudGate').hidden=true;$('#appShell').hidden=false;$('#appShell').inert=false;}
 function freshData(){
  const d=today(),p={id:uid('period'),name:d.slice(0,4)+'-1 영업기간',startDate:d,endDate:'',status:'active',createdAt:d};
- return {version:4.7,selectedPeriodId:p.id,periods:[p],customers:[],products:[],sales:[],payments:[],returns:[],paymentPlans:[],notes:[],periodCustomers:[],imports:[],deletionHistory:[],inventoryItems:[],inventoryMoves:[],settings:{}};
+ return {version:4.8,selectedPeriodId:p.id,periods:[p],customers:[],products:[],sales:[],payments:[],returns:[],paymentPlans:[],notes:[],periodCustomers:[],imports:[],deletionHistory:[],inventoryItems:[],inventoryMoves:[],settings:{}};
 }
 function checkData(x){if(!x||!x.version||!['periods','customers','products','sales','payments','returns','paymentPlans','notes','periodCustomers','imports'].every(k=>Array.isArray(x[k]))||!x.periods.length)throw new Error('올바른 전체 백업 또는 서버 자료가 아닙니다.');return migrateState(x);}
 function installCloud(data){state=checkData(data);ensureV3State();inventoryData();currentView='dashboard';ui3.customer.selectedId='';ui3.customer.query='';ui3.customer.directory.periodIds=new Set([activePeriodId()]);ui3.customer.directory.selectedId='';ui3.stats.from='';ui3.stats.to='';importContext=null;closeModal();renderAll();}

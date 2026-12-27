@@ -35,11 +35,11 @@ export async function load(){
   const check=await getDocFromServer(head);if(!check.exists()||check.data().revision!==meta.revision)continue;
   if(missing)throw new Error('서버 데이터 일부가 누락되었습니다. 초기화하지 않고 중단합니다.');
   const data={};for(const [key,n] of Object.entries(meta.manifest))data[key]=JSON.parse(Array.from({length:n},(_,i)=>parts[key+'_'+i]).join(''));
-  return {data,revision:meta.revision,parts};
+  return {data,revision:meta.revision,parts,savedAt:meta.updatedAt?.toDate?.().toISOString()||null,summary:typeof meta.changeSummary==='string'?meta.changeSummary:''};
  }
  throw new Error('다른 기기에서 계속 저장 중입니다. 잠시 후 다시 시도하세요.');
 }
-export async function save(data,base){
+export async function save(data,base,summary=''){
  checkAuth();
  const {parts,manifest}=serialize(data),old=base.parts||{};
  const changed=Object.entries(parts).filter(([id,v])=>old[id]!==v),removed=Object.keys(old).filter(id=>!(id in parts));
@@ -50,8 +50,8 @@ export async function save(data,base){
   if(actual!==base.revision){const e=new Error('다른 기기에서 변경한 자료가 있습니다. 최신 자료를 확인하고 다시 입력하세요.');e.code='sales/conflict';throw e;}
   for(const [id,payload] of changed){if(!validId.test(id))throw new Error('잘못된 데이터 키');tx.set(ref(id),{payload});}
   for(const id of removed)tx.delete(ref(id));
-  tx.set(head,{revision,manifest,updatedAt:serverTimestamp()});
+  tx.set(head,{revision,manifest,updatedAt:serverTimestamp(),changeSummary:String(summary).slice(0,500)});
  });
- return {revision,parts,data};
+ return {revision,parts,data,savedAt:new Date().toISOString(),summary:String(summary).slice(0,500)};
 }
 export function watchRevision(fn,error){checkAuth();return onSnapshot(head,{includeMetadataChanges:true},s=>{if(!s.metadata.fromCache&&!s.metadata.hasPendingWrites)fn(s.exists()?s.data().revision:0);},error);}

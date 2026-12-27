@@ -91,3 +91,26 @@ button,input,select,textarea{font:inherit} button{cursor:pointer;border:1px soli
 .pay-specific[hidden]{display:none!important}
 #modalSave:disabled{opacity:.45;cursor:not-allowed}
 @media(max-width:620px){.pay-review-card{padding:10px}.pay-sale-row{grid-template-columns:minmax(0,1fr) auto}.pay-specific{grid-column:1/-1}.pay-specific input{width:100%;box-sizing:border-box}.pay-review-amount{font-size:16px}}
+/* 4.9 inventory import and compact sync status */
+#importPeriodField[hidden],#inventoryTemplateField[hidden]{display:none!important}
+#inventoryTemplateField{align-items:flex-start;flex-direction:row;flex-wrap:wrap;align-items:center}
+.inv-toolbar{display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap}
+.inv-search{flex:1;min-width:180px;max-width:420px}
+.inv-switch{display:inline-flex;border:1px solid var(--line);border-radius:9px;padding:3px;background:#f8fafc;gap:3px;align-self:flex-end}
+.inv-switch button{padding:7px 12px;font-size:13px;border:0;border-radius:6px;background:transparent;white-space:nowrap}
+.inv-switch button.active{background:white;color:var(--primary);box-shadow:0 1px 4px #00000015;font-weight:600}
+.inv-date-filter{display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap;margin-top:12px}
+.inv-date-filter input{min-width:135px}
+.inv-table{min-width:610px;width:100%;table-layout:fixed}
+.inv-date-table{min-width:730px}
+.inv-table th,.inv-table td{padding:11px 12px}
+.inv-item-name{font-size:14px;font-weight:500;text-align:left;word-break:break-word}
+.inv-item-code{font-size:12px;margin-top:4px}
+.inv-action-group{display:flex;gap:5px;flex-wrap:wrap}
+.inv-action-group button{white-space:nowrap}
+.inv-table .align-right{font-variant-numeric:tabular-nums}
+@media(max-width:620px){.inv-table{min-width:600px}.inv-date-table{min-width:690px}.inv-toolbar{align-items:stretch}.inv-search{min-width:100%;max-width:none}.inv-switch{align-self:flex-start}.inv-date-filter input{min-width:120px}}
+.sync-details{display:flex;flex-direction:column;gap:2px;min-width:0;max-width:340px;line-height:1.35;font-size:11px}
+#cloudStatus{color:var(--text);font-weight:500}
+#cloudSyncContent{overflow-wrap:anywhere}
+@media(max-width:620px){.header-actions{flex-wrap:wrap}.header-actions .sync-details{max-width:100%;width:100%;flex-basis:100%}.header-actions #cloudSave,.header-actions #cloudLogout{flex:0 0 auto}}

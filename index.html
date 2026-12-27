@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#4f46e5" />
+  <title>고객 판매·수금 관리</title>
+  <link rel="manifest" href="manifest.json" />
+  <link rel="apple-touch-icon" href="assets/icon-192.png" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <section id="topAlerts" class="top-alerts"></section>
+
+  <header class="app-header">
+    <div>
+      <h1>고객 판매·수금 관리</h1>
+      <div class="period-line">
+        <label for="globalPeriod">영업기간</label>
+        <select id="globalPeriod"></select>
+      </div>
+    </div>
+    <div class="header-actions">
+      <button id="quickTransactionBtn" class="primary">＋ 거래 입력</button>
+    </div>
+  </header>
+
+  <nav class="tabs" aria-label="주요 메뉴">
+    <button data-view="dashboard" class="active">홈</button>
+    <button data-view="customers">고객</button>
+    <button data-view="products">상품</button>
+    <button data-view="inventory">재고</button>
+    <button data-view="notes">메모</button>
+    <button data-view="stats">통계</button>
+    <button data-view="imports">업로드</button>
+    <button data-view="settings">설정</button>
+  </nav>
+
+  <main>
+    <section id="dashboardView" class="view active"></section>
+    <section id="customersView" class="view"></section>
+    <section id="productsView" class="view"></section>
+    <section id="inventoryView" class="view"></section>
+    <section id="notesView" class="view"></section>
+    <section id="statsView" class="view"></section>
+    <section id="importsView" class="view"></section>
+    <section id="settingsView" class="view"></section>
+  </main>
+
+  <div id="modalRoot"></div>
+  <div id="toastRoot" class="toast-root"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
